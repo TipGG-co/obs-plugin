@@ -1,12 +1,13 @@
 #!/bin/sh
 # Builds the macOS plugin into target/tipgg.plugin.
-#   --install   also puts it into this user's OBS plugins
-#   --pkg       builds for Apple silicon and Intel, and makes the installer target/TipGG-OBS-macOS.pkg
+#   --install     also puts it into this user's OBS plugins
+#   --installers  makes target/TipGG-OBS-macOS.pkg (Apple silicon and Intel) and target/TipGG-OBS-Windows.exe;
+#                 needs `brew install mingw-w64 makensis` and `rustup target add` for the three targets below
 set -eu
 cd "$(dirname "$0")"
 mode=${1:-}
 targets=$(rustc -vV | sed -n 's/^host: //p')
-if [ "$mode" = --pkg ]; then targets="aarch64-apple-darwin x86_64-apple-darwin"; fi
+if [ "$mode" = --installers ]; then targets="aarch64-apple-darwin x86_64-apple-darwin"; fi
 bundle=target/tipgg.plugin
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 rm -rf "$bundle"
@@ -50,7 +51,7 @@ case "$mode" in
   cp -R "$bundle" "$HOME/$plugins/"
   echo "Installed. Restart OBS; the panel is under Docks > TipGG."
   ;;
---pkg)
+--installers)
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   mkdir -p "$work/root/$plugins"
@@ -63,6 +64,8 @@ case "$mode" in
     --identifier co.tipgg.obs-plugin --version "$version" "$work/plugin.pkg" >/dev/null
   productbuild --distribution packaging/macos/Distribution.xml --resources packaging/macos/Resources \
     --package-path "$work" target/TipGG-OBS-macOS.pkg >/dev/null
-  echo "Built target/TipGG-OBS-macOS.pkg"
+  cargo build --release --locked --target x86_64-pc-windows-gnu
+  makensis -V2 "-DVERSION=$version" packaging/windows.nsi
+  echo "Built target/TipGG-OBS-macOS.pkg and target/TipGG-OBS-Windows.exe"
   ;;
 esac

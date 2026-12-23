@@ -90,7 +90,7 @@ cargo test -- --ignored                 # checks the connection to the real TipG
 ./package.sh && python3 test/smoke.py   # runs a real OBS against a mock TipGG
 ```
 
-The last one needs OBS in `/Applications`. It opens an OBS window on a temporary profile and leaves your own scenes and settings alone. On Windows it runs only for a user who has never opened OBS, because it cannot use a temporary profile there.
+The last one needs OBS in `/Applications`. It opens an OBS window on a temporary profile and leaves your own scenes and settings alone.
 
 To use another TipGG server, start OBS with `TIPGG_API_URL`, `TIPGG_WEB_URL`, `TIPGG_OVERLAY_URL` and `TIPGG_REALTIME_URL` set. Addresses must be `https`, or `http` on `localhost`.
 
@@ -98,15 +98,25 @@ To use another TipGG server, start OBS with `TIPGG_API_URL`, `TIPGG_WEB_URL`, `T
 
 You need a recent stable [Rust](https://rustup.rs).
 
-- **macOS:** with Apple's command line tools (`xcode-select --install`), run `./package.sh --install` to build the plugin and put it in your OBS. `./package.sh --pkg` makes the installer; it also needs `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
-- **Windows:** run `cargo build --release` and copy `target\release\tipgg.dll` to `C:\ProgramData\obs-studio\plugins\tipgg\bin\64bit\`. [`packaging/windows.iss`](packaging/windows.iss) makes the installer.
+- **macOS:** with Apple's command line tools (`xcode-select --install`), run `./package.sh --install` to build the plugin and put it in your OBS.
+- **Windows:** run `cargo build --release` and copy `target\release\tipgg.dll` to `C:\ProgramData\obs-studio\plugins\tipgg\bin\64bit\`.
 
 ### Release
 
-1. Set the version in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, and push to `main`.
-2. Push a tag with the same version: `git tag v1.2.3 && git push origin v1.2.3`.
+A Mac builds both installers. Once:
 
-GitHub Actions builds both installers, runs the plugin in a real OBS on each system, and publishes them. A version with a suffix, such as `v1.2.3-beta.1`, becomes a pre-release. To build without publishing, run the **release** workflow by hand.
+```sh
+brew install mingw-w64 makensis gh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin x86_64-pc-windows-gnu
+```
+
+Then, for each version:
+
+1. Set the version in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, and commit.
+2. Run the smoke test above.
+3. Run `./release.sh`. It runs the unit tests, builds both installers, pushes `main` and publishes them as a GitHub release. A version with a suffix, such as `1.2.3-beta.1`, becomes a pre-release.
+
+To build the installers without publishing, run `./package.sh --installers`.
 
 ## License
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes target/THIRD-PARTY-NOTICES.txt: every crate linked into the plugin on this system, with its licence texts.
+"""Writes target/THIRD-PARTY-NOTICES.txt: every crate linked into the plugin, with its licence texts.
 
 The installers ship it, because those licences ask for their text to travel with the binary.
 """
@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+TARGETS = ("aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-pc-windows-gnu")
 LICENCE_FILES = ("LICENSE", "LICENCE", "COPYING", "NOTICE", "COPYRIGHT", "UNLICENSE")
 
 
@@ -15,10 +16,11 @@ def run(*command):
     return subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, encoding="utf-8", check=True).stdout
 
 
-host = next(line.split(": ")[1] for line in run("rustc", "-vV").splitlines() if line.startswith("host: "))
-metadata = json.loads(run("cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", host))
-tree = run("cargo", "tree", "-e", "normal", "--prefix", "none", "--no-dedupe", "-f", "{p}", "--locked", "--target", host)
-linked = {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
+metadata = json.loads(run("cargo", "metadata", "--format-version", "1", "--locked"))
+linked = set()
+for target in TARGETS:
+    tree = run("cargo", "tree", "-e", "normal", "--prefix", "none", "--no-dedupe", "-f", "{p}", "--locked", "--target", target)
+    linked |= {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
 
 crates, texts, bare = [], {}, []  # texts: each distinct licence text once, with the crates that ship it
 for package in sorted(metadata["packages"], key=lambda p: (p["name"], p["version"])):

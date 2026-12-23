@@ -3,9 +3,7 @@
 
     ./package.sh && python3 test/smoke.py [--keep]    --keep leaves OBS open until you press Enter
 
-macOS: OBS in /Applications, with a throwaway home, so your scenes and settings are not touched.
-Windows: OBS in Program Files and the plugin installed by its installer. OBS cannot be given another home there,
-so this only runs for a user who has never opened OBS, such as on a build machine.
+macOS with OBS in /Applications. OBS gets a throwaway home, so your scenes and settings are not touched.
 """
 import base64
 import glob
@@ -23,8 +21,7 @@ import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-WINDOWS = sys.platform == "win32"
-OBS = r"C:\Program Files\obs-studio\bin\64bit\obs64.exe" if WINDOWS else "/Applications/OBS.app/Contents/MacOS/OBS"
+OBS = "/Applications/OBS.app/Contents/MacOS/OBS"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOKEN = "sgd_device-token-1"
 mock = {"approved": False, "revoked": False, "alert": "ovt_first", "pages": [], "sockets": [], "agents": []}
@@ -127,30 +124,16 @@ def wait(what, look, seconds=40):
     raise AssertionError(f"timed out waiting for {what}")
 
 
-def quit_obs(obs):
-    """Quits OBS the way a user does, so it saves."""
-    if WINDOWS:  # terminate() would kill it
-        subprocess.run(["taskkill", "/PID", str(obs.pid)], check=True)
-    else:
-        obs.terminate()
-    obs.wait(30)
-
-
 def main():
     server = ThreadingHTTPServer(("127.0.0.1", 0), TipGG)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     origin = f"http://127.0.0.1:{server.server_port}"
 
-    if WINDOWS:
-        base = os.environ["APPDATA"].replace("\\", "/")
-        home = config = f"{base}/obs-studio"
-        assert not os.path.exists(config), f"{config} exists; this test would overwrite your OBS settings"
-    else:
-        home = tempfile.mkdtemp(prefix="tipgg-obs-")
-        base = f"{home}/Library/Application Support"
-        config = f"{base}/obs-studio"
-        shutil.copytree(f"{ROOT}/target/tipgg.plugin", f"{config}/plugins/tipgg.plugin")
+    home = tempfile.mkdtemp(prefix="tipgg-obs-")
+    base = f"{home}/Library/Application Support"
+    config = f"{base}/obs-studio"
     os.makedirs(f"{config}/basic/scenes")
+    shutil.copytree(f"{ROOT}/target/tipgg.plugin", f"{config}/plugins/tipgg.plugin")
     with open(f"{config}/global.ini", "w") as f:
         f.write(f"[General]\nEnableAutoUpdates=false\nMacOSPermissionsDialogLastShown=1\nLastVersion=553648131\n"
                 f"[Locations]\nConfiguration={base}\nSceneCollections={base}\nProfiles={base}\nPluginManagerSettings={base}\n")
@@ -162,10 +145,9 @@ def main():
                    "sources": [{"id": "scene", "versioned_id": "scene", "name": "Scene", "settings": {"items": []}}]}, f)
     env = {**os.environ, "CFFIXED_USER_HOME": home, "TIPGG_API_URL": origin, "TIPGG_OVERLAY_URL": origin}
     command = [OBS, "--multi", "--collection", "Smoke", "--disable-updater", "--disable-missing-files-check", "--disable-shutdown-check"]
-    launch = lambda: subprocess.Popen(command, env=env, cwd=os.path.dirname(OBS), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    launch = lambda: subprocess.Popen(command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     obs = launch()
     passed = False
-    log = lambda: "".join(open(p, errors="replace").read() for p in sorted(glob.glob(f"{config}/logs/*.txt")))
     try:
         ini = lambda: open(f"{config}/user.ini").read()
         address, key = wait("the panel's address", lambda: re.search(r'(http://127\.0\.0\.1:\d+)/#(\w+)', ini())).groups()
@@ -190,7 +172,9 @@ def main():
             except urllib.error.HTTPError as error:
                 assert error.code == 403, error
         assert not state()["signedIn"]
-        time.sleep(4)  # the session starts once OBS has finished loading
+        # OBS finished loading once its log says so; the session starts then.
+        log = lambda: "".join(open(p, errors="replace").read() for p in glob.glob(f"{config}/logs/*.txt"))
+        time.sleep(4)
 
         # Pair: the code shows, and the panel goes on by itself once TipGG approves.
         assert click("connect")["code"] == "ABCD-EFGH"
@@ -231,7 +215,8 @@ def main():
             input("OBS stays open. Press Enter to finish. ")
 
         # OBS restarts: still signed in, on a new address and key, with one TipGG dock.
-        quit_obs(obs)
+        obs.terminate()
+        obs.wait(20)
         old = (address, key)
         obs = launch()
         address, key = wait("the new address", lambda: (m := re.search(r'(http://127\.0\.0\.1:\d+)/#(\w+)', ini())) and m.groups() != old and m.groups())
@@ -246,7 +231,8 @@ def main():
         assert "DeviceToken" not in ini()
 
         # Quit OBS the normal way and look at what it saved.
-        quit_obs(obs)
+        obs.terminate()
+        obs.wait(20)
         assert TOKEN not in log(), "the device token is in the OBS log"
         docks = json.loads(re.search(r"ExtraBrowserDocks=(.*)", ini()).group(1).replace('\\\\', '\\'))
         assert [d["title"] for d in docks] == ["Mine", "TipGG"], docks
@@ -268,7 +254,6 @@ def main():
                 if not os.path.exists(home):
                     break
         else:
-            print(log()[-12000:])
             print(f"smoke: FAIL; OBS's home is kept in {home}")
 
 
