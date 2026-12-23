@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="1.0">
+    <title>TipGG for OBS Studio</title>
+    <options rootVolumeOnly="true" hostArchitectures="arm64,x86_64" customize="never" allow-external-scripts="no"/>
+    <!-- OBS reads plugins from the user's own Library, so this needs no administrator password. -->
+    <domains enable_currentUserHome="true" enable_anywhere="false" enable_localSystem="false"/>
+    <conclusion file="conclusion.txt" mime-type="text/plain"/>
+    <choices-outline>
+        <line choice="plugin"/>
+    </choices-outline>
+    <choice id="plugin" title="TipGG for OBS Studio">
+        <pkg-ref id="co.tipgg.obs-plugin"/>
+    </choice>
+    <pkg-ref id="co.tipgg.obs-plugin">plugin.pkg</pkg-ref>
+</installer-gui-script>

@@ -1,13 +1,28 @@
 #!/bin/sh
-# Builds the macOS plugin into target/tipgg.plugin; with --install, also into this user's OBS plugins.
+# Builds the macOS plugin into target/tipgg.plugin.
+#   --install   also puts it into this user's OBS plugins
+#   --pkg       builds for Apple silicon and Intel, and makes the installer target/TipGG-OBS-macOS.pkg
 set -eu
 cd "$(dirname "$0")"
-cargo build --release
+mode=${1:-}
+targets=$(rustc -vV | sed -n 's/^host: //p')
+if [ "$mode" = --pkg ]; then targets="aarch64-apple-darwin x86_64-apple-darwin"; fi
 bundle=target/tipgg.plugin
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 rm -rf "$bundle"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
-cp target/release/libtipgg.dylib "$bundle/Contents/MacOS/tipgg"
+
+# Panic messages hold source paths; this keeps the builder's home folder, and so their name, out of them.
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=~"
+set --
+for target in $targets; do
+  cargo build --release --locked --target "$target"
+  set -- "$@" "target/$target/release/libtipgg.dylib"
+done
+lipo -create "$@" -output "$bundle/Contents/MacOS/tipgg"
+install_name_tool -id @rpath/tipgg "$bundle/Contents/MacOS/tipgg" 2>/dev/null # the default is a path in the home folder
+python3 packaging/third-party-notices.py
+cp LICENSE target/THIRD-PARTY-NOTICES.txt "$bundle/Contents/Resources/"
 cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -23,13 +38,31 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-# Signed for this computer only; a release needs a Developer ID signature and notarization.
+# Ad-hoc: macOS warns about the installer until it has a Developer ID signature and notarization.
 codesign --force --sign - "$bundle"
 echo "Built $bundle"
-if [ "${1:-}" = --install ]; then
-  plugins="$HOME/Library/Application Support/obs-studio/plugins"
-  mkdir -p "$plugins"
-  rm -rf "$plugins/tipgg.plugin"
-  cp -R "$bundle" "$plugins/"
+
+plugins="Library/Application Support/obs-studio/plugins"
+case "$mode" in
+--install)
+  mkdir -p "$HOME/$plugins"
+  rm -rf "$HOME/$plugins/tipgg.plugin"
+  cp -R "$bundle" "$HOME/$plugins/"
   echo "Installed. Restart OBS; the panel is under Docks > TipGG."
-fi
+  ;;
+--pkg)
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  mkdir -p "$work/root/$plugins"
+  cp -R "$bundle" "$work/root/$plugins/"
+  pkgbuild --analyze --root "$work/root" "$work/component.plist" >/dev/null
+  # Otherwise macOS updates any other copy of the plugin it knows of, such as target/tipgg.plugin, and not OBS's.
+  plutil -replace 0.BundleIsRelocatable -bool NO "$work/component.plist"
+  plutil -replace 0.BundleIsVersionChecked -bool NO "$work/component.plist"
+  pkgbuild --root "$work/root" --component-plist "$work/component.plist" \
+    --identifier co.tipgg.obs-plugin --version "$version" "$work/plugin.pkg" >/dev/null
+  productbuild --distribution packaging/macos/Distribution.xml --resources packaging/macos/Resources \
+    --package-path "$work" target/TipGG-OBS-macOS.pkg >/dev/null
+  echo "Built target/TipGG-OBS-macOS.pkg"
+  ;;
+esac

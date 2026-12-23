@@ -1,0 +1,3 @@
+TipGG is installed.
+
+If OBS is open, quit it and open it again. The panel is under Docks > TipGG.

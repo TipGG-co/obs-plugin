@@ -1,0 +1,127 @@
+name: release
+
+# A tag vX.Y.Z builds and tests the installers and publishes them as a GitHub release; vX.Y.Z-beta.N makes a
+# pre-release. Run by hand, it builds and tests the same installers and publishes nothing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  OBS_VERSION: 33.0.3 # what the builds are tested in
+
+jobs:
+  check:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The tag is on main and matches Cargo.toml
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "$GITHUB_REF_NAME is not a commit on main"; exit 1; }
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "the tag is $GITHUB_REF_NAME, Cargo.toml says $version"; exit 1; }
+
+  macos:
+    needs: check
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: cargo test --locked
+      - run: ./package.sh --pkg
+      - name: Install it
+        run: |
+          installer -pkg target/TipGG-OBS-macOS.pkg -target CurrentUserHomeDirectory
+          plugin="$HOME/Library/Application Support/obs-studio/plugins/tipgg.plugin"
+          codesign --verify --strict "$plugin"
+          lipo "$plugin/Contents/MacOS/tipgg" -verify_arch arm64 x86_64
+      - name: Run it in OBS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$OBS_VERSION" -R obsproject/obs-studio -p "OBS-Studio-$OBS_VERSION-macOS-Apple.dmg" -O obs.dmg
+          hdiutil attach obs.dmg -nobrowse -quiet -mountpoint /tmp/obs
+          cp -R /tmp/obs/OBS.app /Applications/
+          python3 test/smoke.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: target/TipGG-OBS-macOS.pkg
+          if-no-files-found: error
+
+  windows:
+    needs: check
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: 1
+    steps:
+      - uses: actions/checkout@v7
+      # The unit tests need it too: the plugin's functions come from OBS's DLLs.
+      - name: Get OBS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $env:OBS_VERSION -R obsproject/obs-studio -p "OBS-Studio-$env:OBS_VERSION-Windows-x64.zip" -O obs.zip
+          if ($LASTEXITCODE) { exit 1 }
+          7z x obs.zip "-oC:\Program Files\obs-studio" -y | Select-Object -Last 5
+          "C:\Program Files\obs-studio\bin\64bit" >> $env:GITHUB_PATH
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - run: python packaging/third-party-notices.py
+      - name: Build the installer
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          MSYS2_ARG_CONV_EXCL='*' "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" "/DVersion=$version" 'packaging\windows.iss'
+      - name: It waits for OBS to close, then installs
+        run: |
+          function Install { (Start-Process target\TipGG-OBS-Windows.exe "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru).ExitCode }
+          $dll = "C:\ProgramData\obs-studio\plugins\tipgg\bin\64bit\tipgg.dll"
+          $obs = New-Object System.Threading.Mutex($false, "OBSStudioCore")
+          if ((Install) -eq 0 -or (Test-Path $dll)) { throw "installed while OBS was open" }
+          $obs.Dispose()
+          if ((Install) -ne 0 -or -not (Test-Path $dll)) { throw "did not install" }
+      - name: Run it in OBS
+        run: python test/smoke.py
+      - name: Uninstall it
+        run: |
+          $dir = "C:\ProgramData\obs-studio\plugins\tipgg"
+          Start-Process "$dir\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait
+          Start-Sleep 3
+          if (Test-Path "$dir\bin") { throw "the plugin is still there" }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: target/TipGG-OBS-Windows.exe
+          if-no-files-found: error
+
+  publish:
+    needs: [macos, windows]
+    if: ${{ github.event_name == 'push' && !failure() && !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      # The file names carry no version, so a site can link /releases/latest/download/<name>.
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$GITHUB_REF_NAME" in *-*) kind=--prerelease ;; *) kind=--latest ;; esac
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --generate-notes $kind \
+            --title "TipGG for OBS Studio ${GITHUB_REF_NAME#v}" out/TipGG-OBS-macOS.pkg out/TipGG-OBS-Windows.exe

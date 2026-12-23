@@ -22,17 +22,25 @@ The panel is in Indonesian when OBS is, and in English otherwise.
 
 - OBS Studio 31 or later, with browser support
 - A TipGG streamer account
-- macOS. Windows compiles but has not been tested yet; see [Windows](#windows).
+- macOS (Apple silicon or Intel), or 64-bit Windows with the x64 build of OBS
 
 ## Install
 
-There is no ready-made download yet, so you build it yourself. You need a recent stable [Rust](https://rustup.rs) and Apple's command line tools (`xcode-select --install`). From this folder:
+Download the installer from [Releases](https://github.com/TipGG-co/obs-plugin/releases), close OBS, and open the file.
 
-```sh
-./package.sh --install
-```
+| System | File |
+|---|---|
+| macOS | `TipGG-OBS-macOS.pkg` |
+| Windows | `TipGG-OBS-Windows.exe` |
 
-Restart OBS. If the panel is not showing, turn it on under **Docks › TipGG**.
+The installers are not signed yet, so your computer warns you the first time:
+
+- **macOS** says it cannot check the file. Click **Done**, open **System Settings › Privacy & Security**, scroll down and click **Open Anyway**.
+- **Windows** may show "Windows protected your PC". Click **More info**, then **Run anyway**.
+
+Then open OBS. If the panel is not showing, turn it on under **Docks › TipGG**.
+
+To update, install the new version the same way. You stay signed in.
 
 ## Use
 
@@ -49,7 +57,7 @@ The plugin cannot skip, pause or replay an alert yet.
 ## Uninstall
 
 1. Click **Disconnect** in the panel, then quit OBS.
-2. Delete `~/Library/Application Support/obs-studio/plugins/tipgg.plugin`.
+2. On Windows, remove **TipGG for OBS Studio** under **Settings › Apps**. On macOS, delete `~/Library/Application Support/obs-studio/plugins/tipgg.plugin`.
 3. Open OBS and remove TipGG under **Docks › Custom Browser Docks**.
 
 Overlays you added stay in your scenes as normal Browser Sources.
@@ -59,6 +67,7 @@ Overlays you added stay in your scenes as normal Browser Sources.
 - The plugin itself connects only to TipGG. When you connect, it sends your computer's name so you can recognise this OBS in TipGG's device list.
 - Your sign-in token is stored **in plain text** in OBS's `user.ini`. Do not share that file. The token is not written to your scene collections or the OBS log.
 - **Scene collections contain your overlay links**, as with any Browser Source. Anyone with a link can open that overlay, so replace your links on TipGG if you shared a collection that has them.
+- **OBS logs can contain overlay links too.** When an overlay page reports an error, OBS writes the page's full address to its log. Check a log for `token=` before you upload or share it.
 - The panel is served from your own computer (`127.0.0.1`) on a random port. Requests that read or change anything need a key that is new each time OBS starts.
 
 Lost a computer or shared something by mistake? Remove the device on TipGG under Integrations to sign it out.
@@ -81,17 +90,23 @@ cargo test -- --ignored                 # checks the connection to the real TipG
 ./package.sh && python3 test/smoke.py   # runs a real OBS against a mock TipGG
 ```
 
-The last one is for macOS with OBS in `/Applications`. It opens an OBS window on a temporary profile and leaves your own scenes and settings alone.
+The last one needs OBS in `/Applications`. It opens an OBS window on a temporary profile and leaves your own scenes and settings alone. On Windows it runs only for a user who has never opened OBS, because it cannot use a temporary profile there.
 
 To use another TipGG server, start OBS with `TIPGG_API_URL`, `TIPGG_WEB_URL`, `TIPGG_OVERLAY_URL` and `TIPGG_REALTIME_URL` set. Addresses must be `https`, or `http` on `localhost`.
 
-### Windows
+### Build it yourself
 
-The code passes `cargo check` for `x86_64-pc-windows-msvc`, but nobody has built or run it on Windows yet. To try it, run `cargo build --release` and copy `target\release\tipgg.dll` to `C:\ProgramData\obs-studio\plugins\tipgg\bin\64bit\`. Reports are welcome.
+You need a recent stable [Rust](https://rustup.rs).
 
-### Sharing a macOS build
+- **macOS:** with Apple's command line tools (`xcode-select --install`), run `./package.sh --install` to build the plugin and put it in your OBS. `./package.sh --pkg` makes the installer; it also needs `rustup target add aarch64-apple-darwin x86_64-apple-darwin`.
+- **Windows:** run `cargo build --release` and copy `target\release\tipgg.dll` to `C:\ProgramData\obs-studio\plugins\tipgg\bin\64bit\`. [`packaging/windows.iss`](packaging/windows.iss) makes the installer.
 
-`package.sh` signs the plugin for your own computer only. A build for other people needs a Developer ID signature and notarization.
+### Release
+
+1. Set the version in `Cargo.toml`, run `cargo check` so `Cargo.lock` follows, and push to `main`.
+2. Push a tag with the same version: `git tag v1.2.3 && git push origin v1.2.3`.
+
+GitHub Actions builds both installers, runs the plugin in a real OBS on each system, and publishes them. A version with a suffix, such as `v1.2.3-beta.1`, becomes a pre-release. To build without publishing, run the **release** workflow by hand.
 
 ## License
 
