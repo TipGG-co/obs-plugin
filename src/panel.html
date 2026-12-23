@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>TipGG</title>
+<style>
+  /* TipGG's colours. */
+  :root {
+    color-scheme: dark;
+    --ground: #0b0b0c; --surface: #141414; --raised: #1c1c1c; --border: #2a2a2a; --border-strong: #3a3a38;
+    --text: #edebe4; --text-2: #a8a8a0; --accent: #c6f24e; --accent-hover: #ddfb86; --on-accent: #0b0b0c;
+    --pending: #f2b544; --danger: #ff7a66;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--ground); color: var(--text); font: 13px/1.45 system-ui, "Segoe UI", sans-serif; }
+  #app { min-height: 100vh; display: flex; flex-direction: column; }
+  header { position: sticky; top: 0; background: var(--ground); border-bottom: 1px solid var(--border); padding: 10px 12px 0; }
+  .who { display: flex; align-items: baseline; gap: 8px; padding-bottom: 10px; }
+  .who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .status { margin-left: auto; white-space: nowrap; font-size: 12px; color: var(--text-2); }
+  .status::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border: 1.5px solid var(--pending); border-radius: 50%; }
+  .status.on::before { background: var(--accent); border-color: var(--accent); }
+  nav { display: flex; gap: 16px; }
+  nav button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 6px 0 8px; min-height: 0; color: var(--text-2); }
+  nav button[aria-pressed=true] { color: var(--text); border-color: var(--accent); }
+  main { flex: 1; padding: 12px; }
+  main.center { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 12px; padding: 20px; max-width: 420px; }
+  h1 { font-size: 17px; line-height: 1.3; }
+  p { color: var(--text-2); overflow-wrap: anywhere; }
+  .code { font: 600 28px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; user-select: all; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button { font: inherit; font-weight: 500; min-height: 30px; padding: 4px 10px; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; cursor: pointer; }
+  button:hover { background: var(--raised); }
+  nav button:hover { background: none; color: var(--text); }
+  button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button.main:hover { background: var(--accent-hover); }
+  button.link { background: none; border: 0; padding: 4px 0; color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; }
+  button.link:hover { color: var(--text); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .55; cursor: default; }
+  .notice { margin: 12px 12px 0; padding: 8px 10px; border: 1px solid var(--border-strong); border-left: 3px solid var(--pending); border-radius: 6px; color: var(--text); }
+  ul { list-style: none; padding: 0; }
+  li { padding: 10px 0; border-bottom: 1px solid var(--border); }
+  li:last-child { border-bottom: 0; }
+  .tip .top { display: flex; gap: 8px; align-items: baseline; }
+  .tip b { overflow-wrap: anywhere; }
+  .tip .amount { margin-left: auto; white-space: nowrap; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .tip time { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .tip p { color: var(--text); margin-top: 2px; }
+  .widget { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+  .widget .name { flex: 1 1 110px; }
+  .widget small { display: block; font-size: 12px; color: var(--text-2); }
+  footer { padding: 6px 12px 10px; border-top: 1px solid var(--border); display: flex; gap: 16px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+const WORDS = {
+  en: {
+    connect_title: "Connect your TipGG account", connect_text: "See tips as they come in and add your overlays without copying links.",
+    connect: "Connect TipGG", code_title: "Allow this OBS on TipGG", code_text: "A TipGG page opened in your browser. Check that it shows this code, then allow it. This panel continues by itself.",
+    open_again: "Open the page again", cancel: "Cancel", tips: "Tips", overlays: "Overlays",
+    online: "Connected", offline: "Reconnecting", disconnect: "Disconnect", studio: "Open Stream Studio",
+    no_tips: "No tips yet", no_tips_text: "Confirmed tips show up here while OBS is open.",
+    loading: "Loading your widgets…", no_widgets: "No widgets yet", no_widgets_text: "Make one in Stream Studio and it shows up here.",
+    scene: s => `Scene: ${s}`, add_all: "Add all", add: "Add", hide: "Hide", show: "Show", reload: "Reload",
+    visible: "Shown", hidden: "Hidden", absent: "Not in this scene", no_link: "No link yet. Make one in Stream Studio.",
+    lost: "The panel lost its connection to OBS. Restart OBS to bring it back.",
+    notices: {
+      unreachable: "TipGG can't be reached. Check your connection; the panel keeps trying.",
+      busy: "Too many tries from this network. Wait a minute, then try again.",
+      server: "TipGG answered with an error. Try again in a moment.",
+      expired: "That code expired. Connect again to get a new one.",
+      revoked: "This OBS was signed out on TipGG. Connect again; the overlays in your scenes keep working.",
+      no_scene: "Make a scene in OBS first, then add the widgets to it.",
+      disconnected_here_only: "Disconnected here, but TipGG could not be told. Remove this OBS on TipGG, under Integrations.",
+    },
+    kinds: { tip_alert: "Tip Alert", activity_feed: "Activity Feed", tip_goal: "Tip Goal", leaderboard: "Leaderboard", mediashare: "Mediashare", poll: "Poll", marathon: "Marathon", spin_wheel: "Spin Wheel", running_text: "Running Text", live_chat: "Live Chat", qr: "QR", soundboard: "Soundboard" },
+  },
+  id: {
+    connect_title: "Hubungkan akun TipGG kamu", connect_text: "Lihat tip yang masuk dan pasang overlay tanpa menyalin link.",
+    connect: "Hubungkan TipGG", code_title: "Izinkan OBS ini di TipGG", code_text: "Halaman TipGG terbuka di browser. Pastikan kodenya sama, lalu izinkan. Panel ini lanjut sendiri.",
+    open_again: "Buka lagi halamannya", cancel: "Batal", tips: "Tip", overlays: "Overlay",
+    online: "Tersambung", offline: "Menyambung lagi", disconnect: "Putuskan", studio: "Buka Stream Studio",
+    no_tips: "Belum ada tip", no_tips_text: "Tip yang sudah dibayar muncul di sini selama OBS terbuka.",
+    loading: "Memuat widget…", no_widgets: "Belum ada widget", no_widgets_text: "Buat di Stream Studio, nanti muncul di sini.",
+    scene: s => `Scene: ${s}`, add_all: "Tambah semua", add: "Tambah", hide: "Sembunyikan", show: "Tampilkan", reload: "Muat ulang",
+    visible: "Tampil", hidden: "Disembunyikan", absent: "Belum ada di scene ini", no_link: "Belum punya link. Buat di Stream Studio.",
+    lost: "Panel terputus dari OBS. Buka ulang OBS untuk menyambungkannya.",
+    notices: {
+      unreachable: "TipGG tidak bisa dihubungi. Periksa internetmu; panel terus mencoba.",
+      busy: "Terlalu banyak percobaan dari jaringan ini. Tunggu sebentar, lalu coba lagi.",
+      server: "TipGG sedang bermasalah. Coba lagi sebentar lagi.",
+      expired: "Kodenya kedaluwarsa. Hubungkan lagi untuk dapat kode baru.",
+      revoked: "OBS ini dikeluarkan dari TipGG. Hubungkan lagi; overlay di scene tetap jalan.",
+      no_scene: "Buat scene dulu di OBS, lalu tambahkan widget ke scene itu.",
+      disconnected_here_only: "Sudah diputus di sini, tapi TipGG belum tahu. Hapus OBS ini di TipGG, bagian Integrasi.",
+    },
+  },
+};
+WORDS.id.kinds = WORDS.en.kinds;
+
+const app = document.getElementById("app");
+const key = location.hash.slice(1);
+let state = null, shown = "", tab = "tips", busy = false, lost = 0, w = WORDS.en;
+
+// Everything that comes from TipGG goes in as text, never as HTML.
+function el(tag, props, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter(child => child != null));
+  return node;
+}
+function button(label, className, action, id) {
+  const node = el("button", { type: "button", className, textContent: label, disabled: busy, onclick: () => send(action, id) });
+  node.dataset.key = action + (id ?? "");
+  return node;
+}
+
+function money(amount, currency) {
+  const digits = ["IDR", "VND", "JPY", "KRW"].includes(currency) ? 0 : 2;
+  try {
+    return new Intl.NumberFormat(currency === "IDR" ? "id-ID" : "en-US", { style: "currency", currency, currencyDisplay: "narrowSymbol", minimumFractionDigits: digits, maximumFractionDigits: digits })
+      .format(amount / 10 ** digits).replace(/\s/g, "");
+  } catch { return `${amount / 10 ** digits} ${currency}`; }
+}
+function clock(at) {
+  const date = new Date(at);
+  return isNaN(date) ? "" : date.toLocaleTimeString(document.documentElement.lang, { hour: "2-digit", minute: "2-digit" });
+}
+
+function view() {
+  const notice = lost > 2 ? w.lost : state.notice && w.notices[state.notice];
+  const alert = notice ? el("p", { className: "notice", textContent: notice }) : null;
+  alert?.setAttribute("role", "status");
+  if (state.code) return [alert, el("main", { className: "center" },
+    el("h1", { textContent: w.code_title }), el("div", { className: "code", textContent: state.code }), el("p", { textContent: w.code_text }),
+    el("div", { className: "row" }, button(w.open_again, "", "open_approval"), button(w.cancel, "", "cancel")))];
+  if (!state.signedIn) return [alert, el("main", { className: "center" },
+    el("h1", { textContent: w.connect_title }), el("p", { textContent: w.connect_text }), button(w.connect, "main", "connect"))];
+
+  const tabs = ["tips", "overlays"].map(name => {
+    const node = el("button", { type: "button", textContent: w[name], onclick: () => { tab = name; draw(true); } });
+    node.setAttribute("aria-pressed", tab === name);
+    node.dataset.key = "tab" + name;
+    return node;
+  });
+  return [
+    el("header", {},
+      el("div", { className: "who" }, el("b", { textContent: state.account ?? "TipGG" }), el("span", { className: "status" + (state.online ? " on" : ""), textContent: state.online ? w.online : w.offline })),
+      el("nav", {}, ...tabs)),
+    alert,
+    el("main", {}, ...(tab === "tips" ? tips() : overlays())),
+    el("footer", {}, button(w.studio, "link", "open_studio"), button(w.disconnect, "link", "disconnect")),
+  ];
+}
+function tips() {
+  if (!state.tips.length) return [el("b", { textContent: w.no_tips }), el("p", { textContent: w.no_tips_text })];
+  return [el("ul", {}, ...state.tips.map(tip => el("li", { className: "tip" },
+    el("div", { className: "top" }, el("b", { textContent: tip.name }), el("time", { textContent: clock(tip.at) }), el("span", { className: "amount", textContent: money(tip.amount, tip.currency) })),
+    tip.message ? el("p", { textContent: tip.message }) : null)))];
+}
+function overlays() {
+  if (!state.widgets) return [el("p", { textContent: w.loading })];
+  if (!state.widgets.length) return [el("b", { textContent: w.no_widgets }), el("p", { textContent: w.no_widgets_text })];
+  const missing = state.widgets.filter(widget => widget.place === "absent").length;
+  return [
+    el("div", { className: "row" }, el("p", { textContent: state.scene ? w.scene(state.scene) : "" }), missing > 1 ? button(w.add_all, "main", "add_all") : null),
+    el("ul", {}, ...state.widgets.map(({ id, kind, place }) => el("li", { className: "widget" },
+      el("div", { className: "name" }, w.kinds[kind] ?? kind, el("small", { textContent: w[place] })),
+      place === "absent" ? button(w.add, "", "add", id) : null,
+      place === "visible" ? button(w.hide, "", "hide", id) : null,
+      place === "hidden" ? button(w.show, "", "show", id) : null,
+      place === "visible" || place === "hidden" ? button(w.reload, "", "reload", id) : null))),
+  ];
+}
+
+// Redraws only when something changed, and keeps the keyboard focus where it was.
+function draw(force) {
+  if (!state) return;
+  const now = JSON.stringify([state, busy, lost > 2]);
+  if (now === shown && !force) return;
+  shown = now;
+  const language = state.locale.startsWith("id") ? "id" : "en";
+  document.documentElement.lang = language;
+  w = WORDS[language];
+  const focused = document.activeElement?.dataset?.key;
+  app.replaceChildren(...view().filter(Boolean));
+  if (focused) app.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+}
+
+async function ask(path, options) {
+  const response = await fetch(path, { ...options, headers: { "X-TipGG-Key": key } });
+  if (!response.ok) throw new Error(response.status);
+  return response.json();
+}
+async function send(action, id) {
+  if (busy) return;
+  busy = true;
+  draw();
+  try { state = await ask("/do", { method: "POST", body: JSON.stringify({ do: action, id }) }); lost = 0; }
+  catch { lost++; }
+  busy = false;
+  draw();
+}
+async function refresh() {
+  if (!busy && !document.hidden) {
+    try { const next = await ask("/state"); if (!busy) state = next; lost = 0; }
+    catch { lost++; }
+    draw();
+  }
+  setTimeout(refresh, 1000);
+}
+refresh();
+</script>
+</body>
+</html>

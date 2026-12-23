@@ -1,0 +1,24 @@
+[package]
+name = "tipgg-obs"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+publish = false
+
+[lib]
+name = "tipgg"
+crate-type = ["cdylib"]
+
+[dependencies]
+getrandom = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiny_http = "0.12"
+# The system's TLS: no bundled root certificates to keep up to date.
+tungstenite = { version = "0.30", features = ["native-tls"] }
+ureq = { version = "3", default-features = false, features = ["native-tls"] }
+
+[profile.release]
+strip = "symbols"
+lto = "fat"
+codegen-units = 1
