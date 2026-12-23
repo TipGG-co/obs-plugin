@@ -1,5 +1,11 @@
 # TipGG for OBS Studio
 
+[![Latest release](https://img.shields.io/github/v/release/TipGG-co/obs-plugin?include_prereleases&label=release)](https://github.com/TipGG-co/obs-plugin/releases)
+[![OBS Studio 31 or later](https://img.shields.io/badge/OBS_Studio-31%2B-302E31?logo=obsstudio&logoColor=white)](https://obsproject.com)
+[![macOS and Windows](https://img.shields.io/badge/platform-macOS_%7C_Windows-555)](#requirements)
+[![Written in Rust](https://img.shields.io/badge/Rust-2024-B7410E?logo=rust&logoColor=white)](https://rust-lang.org)
+[![License: GPL-2.0-or-later](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)](LICENSE)
+
 See your [TipGG](https://tipgg.co) tips inside OBS and add your overlays to a scene without copying links.
 
 <p>
